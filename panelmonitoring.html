@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🌞 Dashboard Monitoring Panel Surya</title>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg-color-day: #eaf6ff;
+      --text-color-day: #042b5c;
+      --card-color-day: #ffffff;
+
+      --bg-color-night: #04192b;
+      --text-color-night: #ffffff;
+      --card-color-night: #082c4c;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Poppins", sans-serif;
+      transition: background 0.5s, color 0.5s;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* === WATERMARK BACKGROUND === */
+    body::before {
+      content: "";
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 600px;
+      height: 600px;
+      background-image: url("LOGO TRE.png");
+      background-repeat: no-repeat;
+      background-position: center;
+      background-size: contain;
+      opacity: 0.03;
+      filter: blur(1px);
+      z-index: -1;
+    }
+
+    h1 {
+      text-align: center;
+      margin-top: 20px;
+      font-weight: 700;
+      color: var(--accent-color, #00bfff);
+    }
+
+    /* === HEADER DENGAN LOGO DAN WAKTU === */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 20px;
+    }
+
+    #logo-kiri {
+      height: 60px;
+    }
+
+    #datetime {
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      padding: 20px;
+    }
+
+    .card {
+      border-radius: 15px;
+      padding: 20px;
+      width: 95%;
+      max-width: 900px;
+      box-shadow: 0 0 10px rgba(0, 191, 255, 0.3);
+      transition: background 0.5s;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th, td {
+      padding: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+      text-align: left;
+    }
+
+    .status {
+      font-weight: 600;
+      padding: 8px;
+      border-radius: 8px;
+      display: inline-block;
+      transition: background 0.3s;
+    }
+
+    .status-normal { background: #00ff9d33; color: #00ff9d; }
+    .status-tegangan { background: #ffd70033; color: #ffd700; }
+    .status-arus { background: #ff666633; color: #ff6666; }
+    .status-ldr { background: #66ccff33; color: #66ccff; }
+    .status-suhu { background: #ff505033; color: #ff5050; }
+
+    canvas {
+      margin-top: 20px;
+    }
+
+    /* RESPONSIVE DESIGN */
+    @media (max-width: 768px) {
+      h1 { font-size: 1.5rem; }
+      #logo-kiri { height: 45px; }
+      #datetime { font-size: 0.9rem; }
+      .card { width: 100%; padding: 15px; }
+      th, td { font-size: 0.9rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="polibatam.png" id="logo-kiri" alt="Logo Polibatam" />
+    <div id="datetime">--:--:--</div>
+  </header>
+
+  <h1 id="judul">⚡ Dashboard Monitoring Panel Surya ⚡</h1>
+
+  <div class="container">
+    <div class="card" id="cardSensor">
+      <h2>📊 Data Sensor Realtime</h2>
+      <table>
+        <tr><th>Suhu</th><td id="suhu">--</td></tr>
+        <tr><th>Kelembapan</th><td id="kelembapan">--</td></tr>
+        <tr><th>LDR</th><td id="ldr">--</td></tr>
+        <tr><th>Tegangan</th><td id="tegangan">--</td></tr>
+        <tr><th>Arus</th><td id="arus">--</td></tr>
+        <tr><th>Daya</th><td id="daya">--</td></tr>
+        <tr><th>Status Panel</th><td><span id="masalah_panel" class="status">--</span></td></tr>
+      </table>
+    </div>
+
+    <div class="card" id="cardGrafik">
+      <h2>📈 Grafik Sensor Realtime</h2>
+      <canvas id="grafikSensor"></canvas>
+    </div>
+  </div>
+
+  <script>
+    // === KONFIGURASI FIREBASE ===
+    const firebaseConfig = {
+      databaseURL: "https://monitoringpanel-56a6b-default-rtdb.firebaseio.com/"
+    };
+    const app = firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const ref = db.ref("/");
+
+    // === INISIALISASI GRAFIK ===
+    const ctx = document.getElementById("grafikSensor").getContext("2d");
+    const chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Suhu (°C)", borderColor: "#ffaa00", data: [], fill: false },
+          { label: "Tegangan (V)", borderColor: "#00bfff", data: [], fill: false },
+          { label: "Arus (A)", borderColor: "#00ff9d", data: [], fill: false },
+          { label: "LDR", borderColor: "#66ccff", data: [], fill: false }
+        ]
+      },
+      options: {
+        responsive: true,
+        scales: {
+          x: { ticks: { color: "#ccc" } },
+          y: { ticks: { color: "#ccc" } }
+        },
+        plugins: { legend: { labels: { color: "#fff" } } }
+      }
+    });
+
+    // === MODE SIANG/MALAM OTOMATIS ===
+    function updateTheme() {
+      const hour = new Date().getHours();
+      const isNight = hour >= 18 || hour < 6;
+
+      document.body.style.backgroundColor = isNight ? "var(--bg-color-night)" : "var(--bg-color-day)";
+      document.body.style.color = isNight ? "var(--text-color-night)" : "var(--text-color-day)";
+
+      document.querySelectorAll('.card').forEach(card => {
+        card.style.backgroundColor = isNight ? "var(--card-color-night)" : "var(--card-color-day)";
+      });
+
+      document.getElementById("judul").style.color = isNight ? "#00bfff" : "#0057ff";
+    }
+
+    setInterval(updateTheme, 1000 * 60); // cek tiap menit
+    updateTheme();
+
+    // === UPDATE TANGGAL & WAKTU REALTIME ===
+    function updateDateTime() {
+      const now = new Date();
+      const tanggal = now.toLocaleDateString("id-ID", { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+      const waktu = now.toLocaleTimeString("id-ID");
+      document.getElementById("datetime").textContent = `${tanggal} | ${waktu}`;
+    }
+    setInterval(updateDateTime, 1000);
+    updateDateTime();
+
+    // === UPDATE DATA DARI FIREBASE ===
+    ref.on("value", (snapshot) => {
+      const data = snapshot.val();
+      if (!data) return;
+
+      document.getElementById("suhu").innerText = data.suhu + " °C";
+      document.getElementById("kelembapan").innerText = data.kelembapan + " %";
+      document.getElementById("ldr").innerText = data.ldr;
+      document.getElementById("tegangan").innerText = data.tegangan + " V";
+      document.getElementById("arus").innerText = data.arus + " A";
+      document.getElementById("daya").innerText = data.daya + " W";
+
+      const panelEl = document.getElementById("masalah_panel");
+
+      switch (data.masalah_panel) {
+        case 1:
+          panelEl.textContent = "⚡ Tegangan Rendah";
+          panelEl.className = "status status-tegangan";
+          alertIfChanged("Tegangan Rendah! Cek sistem panel.");
+          break;
+        case 2:
+          panelEl.textContent = "❌ Tidak Ada Arus";
+          panelEl.className = "status status-arus";
+          alertIfChanged("Tidak ada arus terdeteksi!");
+          break;
+        case 3:
+          panelEl.textContent = "🌤 Cahaya Lemah";
+          panelEl.className = "status status-ldr";
+          break;
+        case 4:
+          panelEl.textContent = "🔥 Terlalu Panas";
+          panelEl.className = "status status-suhu";
+          alertIfChanged("Suhu terlalu tinggi! Cek pendinginan.");
+          break;
+        default:
+          panelEl.textContent = "✅ Normal";
+          panelEl.className = "status status-normal";
+      }
+
+      const waktu = new Date().toLocaleTimeString();
+      chart.data.labels.push(waktu);
+      chart.data.datasets[0].data.push(data.suhu);
+      chart.data.datasets[1].data.push(data.tegangan);
+      chart.data.datasets[2].data.push(data.arus);
+      chart.data.datasets[3].data.push(data.ldr);
+
+      if (chart.data.labels.length > 10) {
+        chart.data.labels.shift();
+        chart.data.datasets.forEach((d) => d.data.shift());
+      }
+
+      chart.update();
+    });
+
+    // === ALERT HANYA SAAT STATUS BERUBAH ===
+    let lastAlert = "";
+    function alertIfChanged(message) {
+      if (lastAlert !== message) {
+        alert(message);
+        lastAlert = message;
+      }
+    }
+  </script>
+</body>
+</html>
